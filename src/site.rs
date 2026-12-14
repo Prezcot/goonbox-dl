@@ -21,6 +21,10 @@ pub struct Item {
     /// Byte length when the host advertises it up front, which lets the engine
     /// show real progress and pre-check disk space without any HEAD requests.
     pub size: Option<u64>,
+    /// `Referer` to send when fetching `url`. Some file hosts refuse any
+    /// request that does not appear to come from their own site's pages
+    /// (hotlink protection) and answer 403 without it.
+    pub referer: Option<Url>,
 }
 
 #[derive(Debug, Clone)]

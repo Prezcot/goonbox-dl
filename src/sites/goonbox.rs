@@ -23,6 +23,13 @@ use crate::site::{Album, Item, Site};
 
 const HOSTS: &[&str] = &["goonbox.cr", "www.goonbox.cr"];
 
+/// Sent as `Referer` on every file request. The file host behind
+/// `original_url` has hotlink protection: it answers 403 to any request
+/// without a goonbox Referer, whatever the User-Agent. The site's own pages send exactly this — its
+/// `strict-origin-when-cross-origin` policy reduces the Referer to the origin
+/// on cross-site image loads.
+const REFERER: &str = "https://goonbox.cr/";
+
 /// Courtesy gap between listing requests. The engine applies a real rate
 /// limiter to downloads; this just keeps album resolution from bursting.
 const PAGE_DELAY: std::time::Duration = std::time::Duration::from_millis(300);
@@ -133,6 +140,7 @@ async fn fetch_page(http: &reqwest::Client, id: &str, page: u32) -> Result<ApiPa
 /// giving every survivor a filename that is unique and safe on Windows.
 fn to_items(raw: Vec<ApiImage>) -> Vec<Item> {
     let mut seen = HashSet::new();
+    let referer = Url::parse(REFERER).ok();
 
     raw.into_iter()
         .filter_map(|image| {
@@ -150,6 +158,7 @@ fn to_items(raw: Vec<ApiImage>) -> Vec<Item> {
                 id: image.encoded_id,
                 url,
                 size: image.size_bytes,
+                referer: referer.clone(),
             })
         })
         .collect()

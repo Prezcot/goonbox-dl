@@ -15,7 +15,7 @@ Prefer to build it yourself? See [Build](#build) below.
 ## Read this first
 
 **This was vibecoded.** I don't write Rust. I couldn't find a tool that did
-this, so I built one with an AI assistant. It compiles clean, has 19 tests and
+this, so I built one with an AI assistant. It compiles clean, has 20 tests and
 works for me — but I can't defend every line of it on demand. Issues and PRs
 are genuinely welcome; drive-by dunking less so. I already know what this is.
 
@@ -189,6 +189,10 @@ uses the site's own JSON API (`/api/albums/{id}?page={n}`) and walks pages
 `1..=last_page`. Sizes come back in the listing, which is why progress totals
 and the disk-space estimate need no extra requests.
 
+Files are fetched with `Referer: https://goonbox.cr/`, the same header the
+site's own pages send. The file host refuses requests without it (`403
+Forbidden`), so an adapter can set a per-item `referer` and the engine sends it.
+
 The engine talks to front ends only through `Event`s on a channel. In the GUI,
 eframe owns the main thread and tokio runs alongside it, so no UI code ever
 blocks on I/O.
@@ -217,7 +221,7 @@ through `naming::sanitize` before it becomes part of a path.
 cargo test
 ```
 
-19 tests, no network required. The integration tests run against a real local
+20 tests, no network required. The integration tests run against a real local
 HTTP server rather than mocks, so the paths that actually break in the wild get
 exercised: range resume, a misaligned `206`, a stale full-length partial getting
 a `416`, retry through `503`s, and each of the three throttles measurably

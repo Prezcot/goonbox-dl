@@ -6,7 +6,7 @@ use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
 use futures_util::StreamExt;
 use reqwest::StatusCode;
-use reqwest::header::{CONTENT_RANGE, HeaderValue, RANGE, RETRY_AFTER};
+use reqwest::header::{CONTENT_RANGE, HeaderValue, RANGE, REFERER, RETRY_AFTER};
 use tokio::fs::OpenOptions;
 use tokio::io::{AsyncSeekExt, AsyncWriteExt, BufWriter};
 
@@ -166,6 +166,9 @@ async fn transfer(
     ctx.limits.requests.acquire(1.0).await;
 
     let mut request = ctx.http.get(item.url.clone());
+    if let Some(referer) = &item.referer {
+        request = request.header(REFERER, referer.as_str());
+    }
     if resume_from > 0 {
         request = request.header(RANGE, format!("bytes={resume_from}-"));
     }

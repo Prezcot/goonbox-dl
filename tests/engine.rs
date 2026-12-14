@@ -170,6 +170,7 @@ fn album(server: &Server, size: u64) -> Album {
             filename: "file.bin".into(),
             url: Url::parse(&format!("{}/file", server.base)).expect("url"),
             size: Some(size),
+            referer: None,
         }],
     }
 }
@@ -213,6 +214,7 @@ fn album_of(server: &Server, count: usize, size: u64) -> Album {
                 filename: format!("file-{index}.bin"),
                 url: Url::parse(&format!("{}/file", server.base)).expect("url"),
                 size: Some(size),
+                referer: None,
             })
             .collect(),
     }
@@ -397,6 +399,7 @@ async fn gives_up_on_a_permanent_error() {
             filename: "file.bin".into(),
             url: Url::parse(&format!("http://{addr}/file")).expect("url"),
             size: Some(10),
+            referer: None,
         }],
     };
 
@@ -404,6 +407,95 @@ async fn gives_up_on_a_permanent_error() {
 
     assert_eq!(summary.failed, 1, "404 must not be retried into success");
     assert_eq!(summary.completed, 0);
+}
+
+/// Serve `body` only to requests carrying `Referer: {expected}`, answering
+/// 403 otherwise — the hotlink protection goonbox's file host applies.
+fn serve_hotlink_protected(body: Vec<u8>, expected: &'static str) -> String {
+    let listener = TcpListener::bind("127.0.0.1:0").expect("bind");
+    let addr = listener.local_addr().expect("addr");
+
+    std::thread::spawn(move || {
+        for stream in listener.incoming() {
+            let Ok(mut stream) = stream else { continue };
+
+            let mut referer = None;
+            {
+                let mut reader = BufReader::new(match stream.try_clone() {
+                    Ok(clone) => clone,
+                    Err(_) => continue,
+                });
+                let mut line = String::new();
+                loop {
+                    line.clear();
+                    match reader.read_line(&mut line) {
+                        Ok(0) => break,
+                        Ok(_) => {}
+                        Err(_) => break,
+                    }
+                    if line == "\r\n" {
+                        break;
+                    }
+                    if let Some((name, value)) = line.split_once(':')
+                        && name.eq_ignore_ascii_case("referer")
+                    {
+                        referer = Some(value.trim().to_string());
+                    }
+                }
+            }
+
+            if referer.as_deref() != Some(expected) {
+                let _ = stream.write_all(
+                    b"HTTP/1.1 403 Forbidden\r\nContent-Length: 0\r\nConnection: close\r\n\r\n",
+                );
+                continue;
+            }
+
+            let head = format!(
+                "HTTP/1.1 200 OK\r\nContent-Length: {}\r\nConnection: close\r\n\r\n",
+                body.len()
+            );
+            let _ = stream.write_all(head.as_bytes());
+            let _ = stream.write_all(&body);
+            let _ = stream.flush();
+        }
+    });
+
+    format!("http://{addr}")
+}
+
+#[tokio::test]
+async fn sends_the_items_referer_to_get_past_hotlink_protection() {
+    const REFERER: &str = "https://goonbox.cr/";
+    let body = payload(4_096);
+    let base = serve_hotlink_protected(body.clone(), REFERER);
+
+    let item = |id: &str, referer: Option<Url>| Item {
+        id: id.into(),
+        filename: format!("{id}.bin"),
+        url: Url::parse(&format!("{base}/file")).expect("url"),
+        size: Some(body.len() as u64),
+        referer,
+    };
+
+    let out = scratch("referer");
+    let album = Album {
+        id: "testid".into(),
+        title: "Test".into(),
+        items: vec![
+            item("with", Some(Url::parse(REFERER).expect("referer"))),
+            item("without", None),
+        ],
+    };
+
+    let engine = engine_with(out.clone(), |settings| settings.album_subfolder = true);
+    let summary = engine.run(&album).await.expect("run");
+
+    assert_eq!(summary.completed, 1, "the item with a Referer must get through");
+    assert_eq!(summary.failed, 1, "the item without one must be refused");
+
+    let written = std::fs::read(out.join("Test (testid)").join("with.bin")).expect("downloaded");
+    assert_eq!(written, body);
 }
 
 // --- Regression tests for the resume/range fixes -------------------------
@@ -495,6 +587,7 @@ async fn a_misaligned_206_is_rejected_rather_than_spliced_into_the_file() {
             filename: "file.bin".into(),
             url: Url::parse(&format!("{base}/file")).expect("url"),
             size: Some(body.len() as u64),
+            referer: None,
         }],
     };
 
@@ -582,6 +675,7 @@ async fn a_full_length_partial_recovers_instead_of_failing_forever() {
             filename: "file.bin".into(),
             url: Url::parse(&format!("{base}/file")).expect("url"),
             size: Some(body.len() as u64),
+            referer: None,
         }],
     };
 
