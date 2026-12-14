@@ -10,6 +10,11 @@ No Rust needed — grab the `.exe` and run it. Windows will show a SmartScreen
 warning because the binary isn't code-signed; **More info → Run anyway**.
 Prefer to build it yourself? See [Build](#build) below.
 
+> **Every file failing with `403 Forbidden`?** You're on v0.1.0. goonbox's file
+> host started refusing downloads that don't carry a goonbox `Referer` header,
+> and v0.1.0 doesn't send one. Albums still load, then every file fails.
+> Fixed in v0.1.1, so grab the latest release from the link above.
+
 ---
 
 ## Read this first
@@ -233,9 +238,9 @@ biting.
 other people, remap the build paths first:
 
 ```powershell
-$env:RUSTFLAGS = "--remap-path-prefix=$env:USERPROFILE\.cargo=/cargo " +
-                 "--remap-path-prefix=$PWD=/src " +
-                 "--remap-path-prefix=$env:USERPROFILE=/home"
+$env:RUSTFLAGS = "--remap-path-prefix=$env:USERPROFILE=/home " +
+                 "--remap-path-prefix=$env:USERPROFILE\.cargo=/cargo " +
+                 "--remap-path-prefix=$PWD=/src"
 cargo clean --release
 cargo build --release
 ```
@@ -243,16 +248,27 @@ cargo build --release
 `strip = true` removes debug symbols but **not** the build paths compiled into
 panic messages, and those include the registry path of every dependency. A
 plain release build of this project embeds the building machine's username
-around 80 times. Cargo's `trim-paths` would handle this properly but is still
+hundreds of times. Cargo's `trim-paths` would handle this properly but is still
 unstable as of 1.89, hence the manual remap. `cargo clean --release` matters —
 without it, already-compiled dependencies keep their original paths.
 
-Verify before publishing:
+**Order matters.** When several prefixes match a path, rustc applies the one
+given *last*, so the broad `$env:USERPROFILE` rule goes first and the specific
+ones after it. The other way round, the home rule wins everywhere: the username
+is gone, but the project still shows up as `/home\<where you keep it>\…`.
+
+Verify before publishing. Both counts should be `0`. The second one catches the
+folder the project lives in (e.g. `Desktop`), which a mis-ordered remap leaks:
 
 ```powershell
-Select-String -Path .\target\release\goonbox-dl.exe -Pattern $env:USERNAME `
-              -Encoding Byte -AllMatches
+$exe  = Resolve-Path .\target\release\goonbox-dl.exe
+$text = [Text.Encoding]::ASCII.GetString([IO.File]::ReadAllBytes($exe))
+foreach ($s in $env:USERNAME, (Split-Path (Split-Path $PWD -Parent) -Leaf)) {
+    "{0,-12} {1}" -f $s, [regex]::Matches($text, [regex]::Escape($s), 'IgnoreCase').Count
+}
 ```
+
+Run the same check on `goonbox-dl-cli.exe`.
 
 ## Known limitations
 

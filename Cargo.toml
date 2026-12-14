@@ -1,6 +1,6 @@
 [package]
 name = "goonbox-dl"
-version = "0.1.0"
+version = "0.1.1"
 edition = "2024"
 # Edition 2024 needs this; stated here so cargo enforces the README's claim.
 rust-version = "1.85"
